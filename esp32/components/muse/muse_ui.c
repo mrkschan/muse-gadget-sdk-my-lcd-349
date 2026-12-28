@@ -553,6 +553,10 @@ static lv_obj_t *s_review_position;
 static lv_obj_t *s_meter[METER_SEGS];
 static lv_obj_t *s_speaker;
 static lv_obj_t *s_speaker_icon;
+#if CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+static lv_obj_t *s_settings_btn;   /* the long layout's bottom-strip button: opens Settings */
+static lv_obj_t *s_settings_icon;
+#endif
 static lv_obj_t *s_aux_icon;
 #if CONFIG_MUSE_BOARD_M5STACK_STOPWATCH_FAMILY && CONFIG_MUSE_REALTIME_VOICE
 static lv_obj_t *s_talk_hint_lbl, *s_end_hint_lbl;
@@ -1333,6 +1337,51 @@ static void build_speaker(lv_obj_t *face, int x, int y)
     show_speaker(muse_settings_speaker_on());
 }
 
+#if CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+/* The speaker button's circle and spot, opening Settings instead: the swipe
+ * from the face goes to the latest reply on this board (build_screen), so
+ * Settings needs its own way in. Muting stays in Settings > Sound and on
+ * the volume swipe. */
+static void on_settings_event(lv_event_t *e)
+{
+    switch (lv_event_get_code(e)) {
+    case LV_EVENT_PRESSED:
+        muse_theme_set_style_text_color(s_settings_icon, lv_color_hex(COLOR_ACCENT), 0);
+        break;
+    case LV_EVENT_RELEASED:
+    case LV_EVENT_PRESS_LOST:
+        muse_theme_set_style_text_color(s_settings_icon, lv_color_hex(COLOR_DIM), 0);
+        break;
+    case LV_EVENT_CLICKED:
+        muse_ui_goto("settings");
+        break;
+    default:
+        break;
+    }
+}
+
+static void build_settings_button(lv_obj_t *face, int x, int y)
+{
+    s_settings_btn = lv_obj_create(face);
+    lv_obj_remove_style_all(s_settings_btn);
+    lv_obj_set_size(s_settings_btn, SPEAKER_PX, SPEAKER_PX);
+    lv_obj_set_style_radius(s_settings_btn, LV_RADIUS_CIRCLE, 0);
+    muse_theme_set_style_bg_color(s_settings_btn, lv_color_hex(COLOR_METER_OFF), 0);
+    lv_obj_set_style_bg_opa(s_settings_btn, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(s_settings_btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_ext_click_area(s_settings_btn, 12);   /* a fingertip is bigger than the circle */
+    static const lv_event_code_t EVENTS[] = { LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST,
+                                              LV_EVENT_CLICKED };
+    for (size_t i = 0; i < sizeof(EVENTS) / sizeof(EVENTS[0]); i++) {
+        lv_obj_add_event_cb(s_settings_btn, on_settings_event, EVENTS[i], NULL);
+    }
+    s_settings_icon = make_label(s_settings_btn, &lv_font_montserrat_28, COLOR_DIM);
+    lv_label_set_text(s_settings_icon, LV_SYMBOL_SETTINGS);
+    lv_obj_center(s_settings_icon);
+    lv_obj_align(s_settings_btn, LV_ALIGN_CENTER, x, y);
+}
+#endif
+
 static void set_canvas_px(int px)
 {
     if ((int)s_muse_src.header.w == px) {
@@ -1982,10 +2031,20 @@ static void build_screen(void)
         lv_obj_set_style_bg_opa(s_tv, LV_OPA_COVER, 0);
         lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
         bool left_pages = s_home;   /* pages left of the face or home */
-#if CONFIG_MUSE_LATEST_REPLY
+#if CONFIG_MUSE_LATEST_REPLY && CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+        /* Last reply, face, Settings: swipe right from the face rereads the
+         * last answer, swipe left from it returns, and Settings (the last
+         * column) opens only from the face's bottom-strip button -- the
+         * face tile scrolls toward the reply alone (LV_DIR_LEFT), so no
+         * swipe from the face reaches Settings, and swiping right out of
+         * Settings lands back on the face. */
+        muse_latest_reply_build(s_tv, caption_font_for, 0, LV_DIR_RIGHT);
+        s_face = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_LEFT);
+        left_pages = true;
+#elif CONFIG_MUSE_LATEST_REPLY
         /* The latest reply first (column 0, muse_latest_reply.c); on the v1.0
          * home, Status between it and the home. */
-        muse_latest_reply_build(s_tv, caption_font_for);
+        muse_latest_reply_build(s_tv, caption_font_for, 0, LV_DIR_RIGHT);
         left_pages = true;
         if (s_home) {
             s_status = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
@@ -2253,7 +2312,11 @@ static void build_screen(void)
             muse_state_set_latin_page(w / lv_font_get_glyph_width(&muse_font_latin_16, 'M', ' '), lines);
 #endif
             if (muse_board->touch) {
+#if CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+                build_settings_button(face, s_w / 2 - 96, s_h / 2 - 75);   /* in the bottom strip, left of the key hints */
+#else
                 build_speaker(face, s_w / 2 - 96, s_h / 2 - 75);   /* in the bottom strip, left of the key hints */
+#endif
             }
         }
 
@@ -2809,12 +2872,16 @@ static void build_overlays(void)
     /* Page dots: Status, home, Settings on the v1.0 home; else face, Settings;
      * the latest reply's first (CONFIG_MUSE_LATEST_REPLY). Sized and placed
      * 8 px on a 20 px pitch at 466. */
+#if CONFIG_MUSE_LATEST_REPLY && CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+    s_ndots = s_tv ? 2 : 0;   /* face and latest reply: Settings is button-only, no dot */
+#else
 #if CONFIG_MUSE_LATEST_REPLY
     const int latest = 1;
 #else
     const int latest = 0;
 #endif
     s_ndots = s_tv ? latest + (s_home ? 3 : 2) : 0;
+#endif
     muse_home_geom_t dg;
     muse_home_geom(s_w, s_h, muse_board->round, muse_board->corner_px, &dg);
     for (int i = 0; i < s_ndots; i++) {
@@ -3158,21 +3225,36 @@ static void update_chrome(float now)
         bool locked = muse_passcode_ui_locked_face();   /* locked: no Status, Settings or menus */
         s_swipe_enabled = (!page || !subpage) && !muse_home_holding() && !call && !locked;
         update_tileview_swipe();   /* nor while the screen mic, a volume swipe or a toggled note holds it */
+#if CONFIG_MUSE_LATEST_REPLY && CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+        int dot = active == s_face ? 1 : 0;   /* last reply, face; Settings has no dot */
+#else
         int dot = page ? s_ndots - 1 : active == s_face ? s_ndots - 2 : active == s_status ? s_ndots - 3 : 0;
+#endif
         bool bench = muse_home_bench_shown();   /* the "Bench" mark takes their place */
+#if CONFIG_MUSE_LATEST_REPLY && CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+        /* Settings shares the reply's dot value, so the page itself counts
+         * too: leaving Settings for the reply must show the dots again. */
+        int shown = dot * 2 + (page ? 4 : 0) + (page && subpage) + (locked ? 8 : 0) + (bench ? 16 : 0);
+#else
         int shown = dot * 2 + (page && subpage) + (locked ? 8 : 0) + (bench ? 16 : 0);
+#endif
         if (shown != s_shown_page) {
             for (int i = 0; i < s_ndots; i++) {
                 muse_theme_set_style_bg_color(s_dots[i], lv_color_hex(i == dot ? COLOR_DOT_ON : COLOR_DOT_OFF), 0);
                 /* None on the Settings list either (the cards
                  * run to the bottom), nor on the locked face (its lock glyph
                  * takes their place, muse_home.c), nor while "Bench" shows. */
+#if CONFIG_MUSE_LATEST_REPLY && CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+                lv_obj_set_flag(s_dots[i], LV_OBJ_FLAG_HIDDEN, page || locked || bench);
+#else
                 lv_obj_set_flag(s_dots[i], LV_OBJ_FLAG_HIDDEN, (page && (subpage || s_home)) || locked || bench);
+#endif
             }
             s_shown_page = shown;
         }
         int face_x = lv_obj_get_x(s_face), scroll_x = lv_obj_get_scroll_x(s_tv);
-        muse_settings_ui_tick(scroll_x > face_x);
+        /* Settings ticks while any of it is on screen. */
+        muse_settings_ui_tick(s_settings && scroll_x > lv_obj_get_x(s_settings) - s_w);
         if (s_home && s_status && scroll_x < face_x && scroll_x > lv_obj_get_x(s_status) - s_w) {
             muse_status_tick();
         }

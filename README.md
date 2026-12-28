@@ -18,3 +18,5 @@ limitations under the License.
 
 1. Forked from [muse-gadget-sdk@be0773abb4d39e365eacdc7f0c9337255814edd4](https://github.com/meta/muse-gadget-sdk/tree/be0773abb4d39e365eacdc7f0c9337255814edd4)
 2. Applied [my HK Chinese CJK patch](https://github.com/mrkschan/muse-gadget-sdk-big5hkscs-patches)
+3. Disabled swipe right to settings, replaced volume button with settings button.
+4. Enabled swipe left to latest reply.

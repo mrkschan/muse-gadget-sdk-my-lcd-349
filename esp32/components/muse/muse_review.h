@@ -20,12 +20,19 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "sdkconfig.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/* The LCD-3.49 keeps a shorter copy: its WASM apps need the PSRAM the
+ * 32 KiB copy and the receiver slots would take. */
+#if CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+#define MUSE_REVIEW_CAP (8 * 1024)
+#else
 #define MUSE_REVIEW_CAP (32 * 1024)
+#endif
 
 /* A bounded RAM copy survives the chat turn ending. */
 esp_err_t muse_review_init(void);

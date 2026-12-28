@@ -92,12 +92,15 @@ menu "Muse"
 
     config MUSE_LATEST_REPLY
         bool "Latest reply screen"
-        depends on MUSE_BOARD_WAVESHARE_S3_175C && SPIRAM && MUSE_HATCH
+        depends on (MUSE_BOARD_WAVESHARE_S3_175C || MUSE_BOARD_WAVESHARE_S3_LCD349) && SPIRAM && MUSE_HATCH
         default y
         help
-            Swipe right from Main to reread the latest received answer.
-            Keeps up to 32 KiB in PSRAM until reboot; receiver message slots
-            use 256 KiB. No conversation text is written to flash.
+            Swipe from Main to reread the latest received answer (right on
+            the 1.75C, left on the LCD-3.49, where Settings is the
+            bottom-strip button instead). Keeps up to 32 KiB in PSRAM until
+            reboot (8 KiB on the LCD-3.49); receiver message slots use
+            256 KiB (64 KiB on the LCD-3.49). No conversation text is
+            written to flash.
 
     choice MUSE_BOARD
         prompt "Board with the full UI"

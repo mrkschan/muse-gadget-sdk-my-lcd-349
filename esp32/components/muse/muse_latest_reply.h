@@ -21,7 +21,8 @@
 
 /* LVGL-task-only view of the latest locally received answer. */
 typedef const lv_font_t *(*muse_latest_reply_font_t)(const char *text);
-void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_for);
+/* The tile goes in column col of the tileview, swiping in dir from it. */
+void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_for, int col, lv_dir_t dir);
 lv_obj_t *muse_latest_reply_tile(void);
 void muse_latest_reply_set_visible(bool visible);
 void muse_latest_reply_tick(void);

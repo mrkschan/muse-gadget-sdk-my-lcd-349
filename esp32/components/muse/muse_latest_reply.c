@@ -24,12 +24,14 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "muse_board.h"
 #include "muse_lang.h"
 #include "muse_review.h"
 #include "muse_text.h"
 #include "muse_ui.h"
 
 static lv_obj_t *s_tile, *s_scroll, *s_label, *s_new, *s_previous_label;
+static int s_label_w = 308;   /* the reply label's width, from the panel (build) */
 static char *s_display, *s_previous_display;
 static bool s_transition;
 static bool s_visible;
@@ -55,13 +57,22 @@ static void prepare_display(char *text, bool shortened)
 {
     muse_text_strip_markdown(text, 0);
     muse_text_to_caption(text, MUSE_REVIEW_CAP);
-    if (!shortened) return;
-    size_t end = strlen(text);
-    if (end > MUSE_REVIEW_CAP - 4) {
-        end = MUSE_REVIEW_CAP - 4; // three dots and the terminating NUL
-        while (end && ((unsigned char)text[end] & 0xc0) == 0x80) end--;
+    if (shortened) {
+        size_t end = strlen(text);
+        if (end > MUSE_REVIEW_CAP - 4) {
+            end = MUSE_REVIEW_CAP - 4; // three dots and the terminating NUL
+            while (end && ((unsigned char)text[end] & 0xc0) == 0x80) end--;
+        }
+        memcpy(text + end, "...", 4);
     }
-    memcpy(text + end, "...", 4);
+    /* A trailing blank line on the narrow panel: the caption font's CJK
+     * fallback glyphs extend below the line box LVGL measures for the
+     * primary font, so without a line below it the last line's glyphs are
+     * clipped at the label's bottom edge. */
+    if (muse_board->width < 300) {
+        size_t end = strlen(text);
+        if (end + 1 < MUSE_REVIEW_CAP) memcpy(text + end, "\n", 2);
+    }
 }
 
 /* Keep the main screen's caption font and let LVGL measure the full label. */
@@ -142,12 +153,13 @@ static void new_reply_cb(lv_event_t *event)
      * amount, so tapping doesn't jump the text under the reader's finger.
      * Scrolling to zero then brings the new answer into view naturally. */
     s_label = lv_label_create(s_scroll);
-    lv_obj_set_width(s_label, 308);
+    lv_obj_set_width(s_label, s_label_w);
     lv_label_set_long_mode(s_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(s_label, s_font_for(s_display), 0);
     muse_theme_set_style_text_color(s_label, lv_color_hex(0xd8d2ff), 0);
     lv_obj_set_style_text_line_space(s_label, 6, 0);
     lv_obj_set_style_text_align(s_label, LV_TEXT_ALIGN_LEFT, 0);
+    if (muse_board->width < 300) lv_obj_set_style_pad_bottom(s_label, 40, 0);
     lv_obj_remove_flag(s_label, LV_OBJ_FLAG_CLICKABLE);
     lv_label_set_text_static(s_label, s_display);
     lv_obj_update_layout(s_label);
@@ -168,57 +180,79 @@ static void new_reply_cb(lv_event_t *event)
     lv_anim_start(&animation);
 }
 
-void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_for)
+void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_for, int col, lv_dir_t dir)
 {
     s_font_for = font_for;
-    s_tile = lv_tileview_add_tile(tileview, 0, 0, LV_DIR_RIGHT);
+    s_tile = lv_tileview_add_tile(tileview, col, 0, dir);
     muse_theme_set_style_bg_color(s_tile, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_tile, LV_OPA_COVER, 0);
     lv_obj_set_scrollbar_mode(s_tile, LV_SCROLLBAR_MODE_OFF);
 
+    /* The round panels keep the reply in the circle's middle band; a narrow
+     * tall panel (the LCD-3.49, 172x640) gives it nearly the whole height. */
+    bool narrow = muse_board->width < 300;
+    int title_y = narrow ? 24 : 55;
+    int scroll_w = narrow ? muse_board->width - 16 : 320;
+    int scroll_h = narrow ? muse_board->height - 156 : 280;
+    int scroll_y = narrow ? 64 : 106;
+    s_label_w = scroll_w - 12;
+
     lv_obj_t *title = lv_label_create(s_tile);
+#if CONFIG_MUSE_BOARD_WAVESHARE_S3_LCD349
+    lv_label_set_text(title, muse_lang_menu("LAST REPLY"));
+#else
     lv_label_set_text(title, muse_lang_menu("LATEST REPLY"));
+#endif
     lv_obj_set_style_text_font(title, muse_lang_label_font(lv_label_get_text(title), &lv_font_unscii_16), 0);
     muse_theme_set_style_text_color(title, lv_color_hex(0x8b84a8), 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 55);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, title_y);
 
     s_scroll = lv_obj_create(s_tile);
     lv_obj_remove_style_all(s_scroll);
-    lv_obj_set_size(s_scroll, 320, 280);
-    lv_obj_align(s_scroll, LV_ALIGN_TOP_MID, 0, 106);
+    lv_obj_set_size(s_scroll, scroll_w, scroll_h);
+    lv_obj_align(s_scroll, LV_ALIGN_TOP_MID, 0, scroll_y);
     lv_obj_set_scroll_dir(s_scroll, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_scroll, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_remove_flag(s_scroll, LV_OBJ_FLAG_SCROLL_ELASTIC);
     lv_obj_set_style_pad_all(s_scroll, 4, 0);
+    /* Room below the last line, so it can scroll clear of the viewport's
+     * bottom edge instead of sitting clipped against it. */
+    if (narrow) lv_obj_set_style_pad_bottom(s_scroll, 32, 0);
     muse_theme_set_style_bg_color(s_scroll, lv_color_hex(0x8b84a8), LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_opa(s_scroll, LV_OPA_COVER, LV_PART_SCROLLBAR);
     lv_obj_set_style_width(s_scroll, 2, LV_PART_SCROLLBAR);
 
     s_label = lv_label_create(s_scroll);
-    lv_obj_set_width(s_label, 308);
+    lv_obj_set_width(s_label, s_label_w);
     lv_label_set_long_mode(s_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(s_label, s_font_for(muse_lang_menu("No reply yet")), 0);
     muse_theme_set_style_text_color(s_label, lv_color_hex(0xd8d2ff), 0);
     lv_obj_set_style_text_line_space(s_label, 6, 0);
     lv_obj_set_style_text_align(s_label, LV_TEXT_ALIGN_LEFT, 0);
+    /* Bottom room inside the label itself, not just the scroll area's
+     * padding: the label's height is what the scroll range is measured
+     * from, so this is what lets the last line scroll fully into view. */
+    if (narrow) lv_obj_set_style_pad_bottom(s_label, 40, 0);
     lv_label_set_text(s_label, muse_lang_menu("No reply yet"));
     lv_obj_remove_flag(s_label, LV_OBJ_FLAG_CLICKABLE);
 
 
     s_new = lv_button_create(s_tile);
-    lv_obj_set_size(s_new, 190, 42);
-    lv_obj_align(s_new, LV_ALIGN_TOP_MID, 0, 372);
+    lv_obj_set_size(s_new, narrow ? scroll_w : 190, narrow ? 38 : 42);
+    lv_obj_align(s_new, LV_ALIGN_TOP_MID, 0, narrow ? muse_board->height - 72 : 372);
     muse_theme_set_style_bg_color(s_new, lv_color_hex(0xa77dff), 0);
-    lv_obj_set_style_radius(s_new, 21, 0);
+    lv_obj_set_style_radius(s_new, narrow ? 19 : 21, 0);
     lv_obj_set_style_shadow_width(s_new, 0, 0);
     lv_obj_t *new_label = lv_label_create(s_new);
     lv_label_set_text(new_label, muse_lang_menu("New reply"));
-    lv_obj_set_style_text_font(new_label, muse_lang_label_font(lv_label_get_text(new_label), &lv_font_unscii_16), 0);
-    lv_obj_align(new_label, LV_ALIGN_CENTER, -16, 0);
+    lv_obj_set_style_text_font(new_label,
+        muse_lang_label_font(lv_label_get_text(new_label),
+                             narrow ? &lv_font_montserrat_14 : &lv_font_unscii_16), 0);
+    lv_obj_align(new_label, LV_ALIGN_CENTER, narrow ? -12 : -16, 0);
     lv_obj_t *arrow = lv_label_create(s_new);
     lv_label_set_text(arrow, LV_SYMBOL_DOWN);
-    lv_obj_set_style_text_font(arrow, &lv_font_montserrat_20, 0);
-    lv_obj_align(arrow, LV_ALIGN_CENTER, 76, 0);
+    lv_obj_set_style_text_font(arrow, narrow ? &lv_font_montserrat_16 : &lv_font_montserrat_20, 0);
+    lv_obj_align(arrow, LV_ALIGN_CENTER, narrow ? 62 : 76, 0);
     lv_obj_add_event_cb(s_new, new_reply_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_new, LV_OBJ_FLAG_HIDDEN);
 }
