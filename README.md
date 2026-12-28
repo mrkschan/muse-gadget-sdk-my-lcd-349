@@ -20,3 +20,4 @@ limitations under the License.
 2. Applied [my HK Chinese CJK patch](https://github.com/mrkschan/muse-gadget-sdk-big5hkscs-patches)
 3. Disabled swipe right to settings, replaced volume button with settings button.
 4. Enabled swipe left to latest reply.
+5. Touching the Muse avatar on the face page plays one of the built-in avatar animations randomly (boot, listening, thinking, working, speaking, happy).
