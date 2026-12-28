@@ -42,6 +42,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -1061,15 +1062,78 @@ static void build_button_icons(lv_obj_t *face)
     lv_obj_align(s_aux_icon, a->align, a->x, a->y);
 }
 
+/*
+ * A tap on Muse on the face page plays one of the built-in avatar
+ * animations at random (the renderer's modes, as tools/muse/anim.c lists
+ * them, minus idle, off and error: idle is what is already on screen,
+ * and off/error would read as real faults), then hands the
+ * face back to the real state. Only the avatar performs: the status
+ * line, ring and captions keep showing the real mode, and a real mode
+ * change (a talk press, a reply arriving) ends the performance at once.
+ * A tap during a turn keeps the old happy bounce instead, so a
+ * listening/thinking/speaking face is never masked. Listening and
+ * speaking get a made-up level, as anim.c drives them, so their rings,
+ * waves and mouth move without any audio.
+ */
+typedef struct {
+    const char *name;
+    muse_mode_t mode;
+    float secs;
+    bool talky;    /* drive level like live speech */
+    bool working;  /* thinking while busy on work (pose.working) */
+    bool pet;      /* the happy bounce (muse_state_make_happy) */
+} tap_anim_t;
+
+static const tap_anim_t TAP_ANIMS[] = {
+    { "boot",      MUSE_MODE_BOOT,      .secs = 2.4f },
+    { "listening", MUSE_MODE_LISTENING, .secs = 3.0f, .talky = true },
+    { "thinking",  MUSE_MODE_THINKING,  .secs = 3.0f },
+    { "working",   MUSE_MODE_THINKING,  .secs = 3.0f, .working = true },
+    { "speaking",  MUSE_MODE_SPEAKING,  .secs = 3.0f, .talky = true },
+    { "happy",     MUSE_MODE_IDLE,      .secs = 2.0f, .pet = true },
+};
+#define TAP_ANIM_COUNT (sizeof(TAP_ANIMS) / sizeof(TAP_ANIMS[0]))
+
+static int s_tap_anim = -1;       /* TAP_ANIMS index playing, -1 none */
+static int s_tap_anim_last = -1;  /* never the same one twice in a row */
+static float s_tap_anim_start;    /* esp_timer seconds */
+
+/* Bursty syllable-like envelope in 0..1, as in tools/muse/anim.c. */
+static float tap_anim_level(float t)
+{
+    float syl = fabsf(sinf(t * 6.3f)) * (0.55f + 0.45f * sinf(t * 1.7f + 1.0f));
+    float gap = sinf(t * 0.9f) > -0.6f ? 1.0f : 0.15f;
+    float v = syl * gap;
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+}
+
 static void on_canvas_clicked(lv_event_t *e)
 {
     (void)e;
-    if (!s_volume_swipe.claimed) {
+    if (s_volume_swipe.claimed) {
+        return;   /* that touch was a volume swipe, not a tap */
+    }
+    if (muse_state_mode(NULL) != MUSE_MODE_IDLE) {
         muse_state_make_happy();
 #if CONFIG_MUSE_AVATAR_SYNC
         s_avatar_reaction_start=(float)esp_timer_get_time()/1e6f;
 #endif
+        return;
     }
+    int pick = (int)(esp_random() % TAP_ANIM_COUNT);
+    if (pick == s_tap_anim_last) {
+        pick = (pick + 1 + (int)(esp_random() % (TAP_ANIM_COUNT - 1))) % (int)TAP_ANIM_COUNT;
+    }
+    s_tap_anim = s_tap_anim_last = pick;
+    s_tap_anim_start = (float)esp_timer_get_time() / 1e6f;
+    muse_state_poke();
+    if (TAP_ANIMS[pick].pet) {
+        muse_state_make_happy();
+#if CONFIG_MUSE_AVATAR_SYNC
+        s_avatar_reaction_start=s_tap_anim_start;
+#endif
+    }
+    ESP_LOGI(TAG, "tap animation: %s", TAP_ANIMS[pick].name);
 }
 
 static const lv_font_t *font_pick(const lv_font_t *full, const lv_font_t *compact)
@@ -4292,6 +4356,23 @@ static void frame_tick_body(void)
         .happy = muse_state_happiness(),
         .working = muse_voice_call_view() == MUSE_VOICE_VIEW_WORKING ? 1.0f : 0,
     };
+    if (s_tap_anim >= 0) {
+        /* The tap performance (on_canvas_clicked): the avatar alone
+         * plays it; update_status below still gets the real mode. */
+        const tap_anim_t *anim = &TAP_ANIMS[s_tap_anim];
+        float elapsed = now - s_tap_anim_start;
+        if (mode != MUSE_MODE_IDLE || elapsed >= anim->secs) {
+            s_tap_anim = -1;
+        } else {
+            pose.mode = anim->mode;
+            pose.mode_t = elapsed;
+            pose.level = anim->talky ? tap_anim_level(elapsed) : 0;
+            pose.working = anim->working ? 1.0f : 0;
+            if (!anim->pet) {
+                pose.happy = 0;   /* a leftover bounce would mask the face */
+            }
+        }
+    }
     bool render_builtin = true;
 #if CONFIG_MUSE_PIXEL_AVATAR
     bool pixel_drawn=false;
@@ -4372,10 +4453,10 @@ static void frame_tick_body(void)
 #if CONFIG_MUSE_PIXEL_AVATAR
     }
 #endif
-    if (render_builtin && (!muse_board->epaper || mode != s_last_epaper_pose)) {
+    if (render_builtin && (!muse_board->epaper || pose.mode != s_last_epaper_pose)) {
         muse_pixel_render(&pose);
         invalidate_muse();
-        s_last_epaper_pose = mode;
+        s_last_epaper_pose = pose.mode;
     }
 
     update_status(mode, now);
