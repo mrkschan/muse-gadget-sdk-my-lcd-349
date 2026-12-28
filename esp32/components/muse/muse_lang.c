@@ -629,6 +629,7 @@ LV_FONT_DECLARE(muse_font_latin_16)
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
 #define LABEL_CJK_FONT muse_font_cjk_noto_16
 LV_FONT_DECLARE(muse_font_cjk_unifont_16)
+LV_FONT_DECLARE(muse_font_cjk_noto_light_16)
 #elif CONFIG_MUSE_CJK_FONT
 LV_FONT_DECLARE(muse_font_cjk_16)
 #define LABEL_CJK_FONT muse_font_cjk_16
@@ -645,18 +646,21 @@ const lv_font_t *muse_lang_label_font(const char *text, const lv_font_t *plain)
         if (!cjk_fb.get_glyph_dsc) {
             cjk_fb = LABEL_CJK_FONT;
 #if CONFIG_MUSE_CJK_FONT_NOTO
-            /* Noto first, then the Unifont fallback, then Latin/unscii:
-             * LVGL follows .fallback recursively, but each font has only
-             * one .fallback pointer, so the Unifont link needs its own
-             * copy - the generated font is const and must not be edited. */
-            static lv_font_t uni_fb;
+            /* Free-HK-Kai first, then the Noto Light subset, then the
+             * Unifont fallback, then Latin/unscii: LVGL follows
+             * .fallback recursively, but each font has only one
+             * .fallback pointer, so each link needs its own copy -
+             * the generated fonts are const and must not be edited. */
+            static lv_font_t noto_fb, uni_fb;
+            noto_fb = muse_font_cjk_noto_light_16;
             uni_fb = muse_font_cjk_unifont_16;
 #if CONFIG_MUSE_LATIN_FONT
             uni_fb.fallback = &muse_font_latin_16;
 #else
             uni_fb.fallback = &lv_font_unscii_16;
 #endif
-            cjk_fb.fallback = &uni_fb;
+            noto_fb.fallback = &uni_fb;
+            cjk_fb.fallback = &noto_fb;
 #elif CONFIG_MUSE_LATIN_FONT
             cjk_fb.fallback = &muse_font_latin_16;
 #else

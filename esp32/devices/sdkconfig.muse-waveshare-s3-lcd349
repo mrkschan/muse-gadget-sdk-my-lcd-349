@@ -49,3 +49,8 @@ CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_IGNORE_NOTFOUND=n
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+
+# Traditional Chinese / Cantonese captions (Free HK Kai + Noto Light
+# subset + Unifont fallback; see tools/muse/gen_cjk_noto_font.sh).
+CONFIG_MUSE_CJK_FONT=y
+CONFIG_MUSE_CJK_FONT_NOTO=y

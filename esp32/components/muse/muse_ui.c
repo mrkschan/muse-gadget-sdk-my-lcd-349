@@ -1086,6 +1086,7 @@ LV_FONT_DECLARE(muse_font_cjk_16)
 #endif
 #if CONFIG_MUSE_CJK_FONT_NOTO
 LV_FONT_DECLARE(muse_font_cjk_unifont_16)
+LV_FONT_DECLARE(muse_font_cjk_noto_light_16)
 #endif
 #if CONFIG_MUSE_LATIN_FONT
 LV_FONT_DECLARE(muse_font_latin_16)
@@ -1115,13 +1116,21 @@ static const lv_font_t *latin_caption_font(void)
 /* unscii-16 for captions and replies; with CONFIG_MUSE_CJK_FONT, a copy that
  * falls back to Unifont's 16x16 CJK, the same cell, for what unscii lacks.
  * With CONFIG_MUSE_EMOJI, the last fallback is the emoji, 16 px images two
- * cells wide. */
+ * cells wide. With CONFIG_MUSE_CJK_FONT_NOTO (the Free-HK-Kai setup), the
+ * head of the chain is Montserrat 14 instead - proportional and much
+ * thinner than unscii-16 for English - falling back to Free-HK-Kai, the
+ * Noto Light subset and Unifont for CJK, then Latin/emoji - or, when
+ * neither is on, unscii-16 for the symbols Montserrat lacks. */
 static const lv_font_t *caption_font(void)
 {
 #if CONFIG_MUSE_CJK_FONT || CONFIG_MUSE_EMOJI
     static lv_font_t font;
     if (!font.get_glyph_dsc) {
+#if CONFIG_MUSE_CJK_FONT_NOTO
+        font = lv_font_montserrat_14;
+#else
         font = lv_font_unscii_16;
+#endif
 #if CONFIG_MUSE_EMOJI
         font.fallback = &muse_font_emoji_16;
 #endif
@@ -1131,23 +1140,26 @@ static const lv_font_t *caption_font(void)
         static lv_font_t cjk;   /* and a copy of that for accented letters and emoji among CJK */
         cjk = CJK_FONT;
 #if CONFIG_MUSE_CJK_FONT_NOTO
-        /* Noto first, then the Unifont fallback, then Latin/emoji:
+        /* Free-HK-Kai first, then the Noto Light subset, then the
+         * Unifont fallback, then Latin/emoji (or unscii):
          * LVGL follows .fallback recursively, but each font has only
          * one .fallback pointer, so each link needs its own copy -
          * the generated fonts are const and must not be edited.
          * The NOTO guard also covers the case where neither LATIN
          * nor EMOJI is on: without it the copy above would not exist
          * and the fallback would be lost. */
-        static lv_font_t uni;
+        static lv_font_t noto, uni;
+        noto = muse_font_cjk_noto_light_16;
         uni = muse_font_cjk_unifont_16;
 #if CONFIG_MUSE_LATIN_FONT
         uni.fallback = latin_caption_font();
 #elif CONFIG_MUSE_EMOJI
         uni.fallback = &muse_font_emoji_16;
 #else
-        uni.fallback = NULL;
+        uni.fallback = &lv_font_unscii_16;
 #endif
-        cjk.fallback = &uni;
+        noto.fallback = &uni;
+        cjk.fallback = &noto;
 #elif CONFIG_MUSE_LATIN_FONT
         cjk.fallback = latin_caption_font();
 #else
@@ -1162,6 +1174,18 @@ static const lv_font_t *caption_font(void)
     return &lv_font_unscii_16;
 #endif
 }
+
+#if CONFIG_MUSE_CJK_FONT
+/* A CJK character's advance in the caption font, for paging CJK replies
+ * by columns. Measured on a CJK glyph, not 'M': with
+ * CONFIG_MUSE_CJK_FONT_NOTO the chain's head is Montserrat 14, whose
+ * 'M' is narrower than a CJK cell, and columns counted from it would
+ * wrap again on screen. */
+static int cjk_cell_w(void)
+{
+    return lv_font_get_glyph_width(caption_font(), 0x4E2D, ' ');
+}
+#endif
 
 /* The small screen's caption band: two lines of unscii-8, as replies are paged
  * there, 2 px apart with 2 px above and below. */
@@ -1836,7 +1860,7 @@ static void apply_text_size(void)
      * bytes of the caption a character at most, but its pages without any
      * show in the Text size font, so no more of its rows than that has. */
 #if CONFIG_MUSE_CJK_FONT
-    int cjk_cols = (s_w - 6) / lv_font_get_glyph_width(caption_font(), 'M', ' ');
+    int cjk_cols = (s_w - 6) / cjk_cell_w();
     int cjk_lines = full_rows(caption_font(), CJK_LINE_SPACE);
     cjk_lines = cjk_lines < lines ? cjk_lines : lines;
     while (cjk_lines > 1 && (3 * cjk_cols + 1) * cjk_lines > MUSE_CAPTION_MAX - 1) {
@@ -2258,7 +2282,7 @@ static void build_screen(void)
          * on a landscape screen with the height for them, such as the
          * BOX-3's 320x240 (set_caption_font). */
         s_cjk_lines = !s_tall && s_h >= 200 ? 2 : 1;
-        muse_state_set_cjk_page((SMALL_BAND_W - 2 * CJK_BAND_PAD) / lv_font_get_glyph_width(caption_font(), 'M', ' '),
+        muse_state_set_cjk_page((SMALL_BAND_W - 2 * CJK_BAND_PAD) / cjk_cell_w(),
                                 s_cjk_lines);
 #endif
 #if CONFIG_MUSE_LATIN_FONT
@@ -2306,7 +2330,7 @@ static void build_screen(void)
              * but its pages without any show in Montserrat, so every page keeps
              * Montserrat's rows, and the pager its pixel widths too. */
 #if CONFIG_MUSE_CJK_FONT
-            muse_state_set_cjk_page(w / lv_font_get_glyph_width(caption_font(), 'M', ' '), lines);
+            muse_state_set_cjk_page(w / cjk_cell_w(), lines);
 #endif
 #if CONFIG_MUSE_LATIN_FONT
             muse_state_set_latin_page(w / lv_font_get_glyph_width(&muse_font_latin_16, 'M', ' '), lines);
