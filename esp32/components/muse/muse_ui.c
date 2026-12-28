@@ -1080,6 +1080,9 @@ LV_FONT_DECLARE(muse_font_cjk_noto_16)
 LV_FONT_DECLARE(muse_font_cjk_16)
 #define CJK_FONT muse_font_cjk_16
 #endif
+#if CONFIG_MUSE_CJK_FONT_NOTO
+LV_FONT_DECLARE(muse_font_cjk_unifont_16)
+#endif
 #if CONFIG_MUSE_LATIN_FONT
 LV_FONT_DECLARE(muse_font_latin_16)
 #endif
@@ -1120,10 +1123,28 @@ static const lv_font_t *caption_font(void)
 #endif
 #if CONFIG_MUSE_CJK_FONT
         font.fallback = &CJK_FONT;
-#if CONFIG_MUSE_LATIN_FONT || CONFIG_MUSE_EMOJI
+#if CONFIG_MUSE_LATIN_FONT || CONFIG_MUSE_EMOJI || CONFIG_MUSE_CJK_FONT_NOTO
         static lv_font_t cjk;   /* and a copy of that for accented letters and emoji among CJK */
         cjk = CJK_FONT;
+#if CONFIG_MUSE_CJK_FONT_NOTO
+        /* Noto first, then the Unifont fallback, then Latin/emoji:
+         * LVGL follows .fallback recursively, but each font has only
+         * one .fallback pointer, so each link needs its own copy -
+         * the generated fonts are const and must not be edited.
+         * The NOTO guard also covers the case where neither LATIN
+         * nor EMOJI is on: without it the copy above would not exist
+         * and the fallback would be lost. */
+        static lv_font_t uni;
+        uni = muse_font_cjk_unifont_16;
 #if CONFIG_MUSE_LATIN_FONT
+        uni.fallback = latin_caption_font();
+#elif CONFIG_MUSE_EMOJI
+        uni.fallback = &muse_font_emoji_16;
+#else
+        uni.fallback = NULL;
+#endif
+        cjk.fallback = &uni;
+#elif CONFIG_MUSE_LATIN_FONT
         cjk.fallback = latin_caption_font();
 #else
         cjk.fallback = &muse_font_emoji_16;

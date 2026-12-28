@@ -39,6 +39,7 @@
 #if CONFIG_MUSE_CJK_FONT_NOTO
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
 #define CJK_FONT muse_font_cjk_noto_16
+LV_FONT_DECLARE(muse_font_cjk_unifont_16)
 #elif CONFIG_MUSE_CJK_FONT
 LV_FONT_DECLARE(muse_font_cjk_16)
 #define CJK_FONT muse_font_cjk_16
@@ -240,7 +241,22 @@ static void geometry(const muse_board_t *b)
     static lv_font_t cjk;
     if (s_font != &cjk) {
         cjk = *s_font;
+#if CONFIG_MUSE_CJK_FONT_NOTO
+        /* Montserrat first, then Noto, then the Unifont fallback:
+         * LVGL follows .fallback recursively, but each font has only
+         * one .fallback pointer, so each link needs its own copy -
+         * the generated fonts are const and must not be edited.
+         * The Unifont copy ends the chain (NULL): Montserrat, the
+         * head of the chain, already covers ASCII and Latin. */
+        static lv_font_t cjk_fb, uni_fb;
+        cjk_fb = CJK_FONT;
+        uni_fb = muse_font_cjk_unifont_16;
+        uni_fb.fallback = NULL;
+        cjk_fb.fallback = &uni_fb;
+        cjk.fallback = &cjk_fb;
+#else
         cjk.fallback = &CJK_FONT;
+#endif
         s_font = &cjk;
     }
 #endif
